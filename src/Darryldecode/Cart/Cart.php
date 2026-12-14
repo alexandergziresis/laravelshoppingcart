@@ -427,7 +427,20 @@ class Cart
      */
     public function getConditions()
     {
-        return new CartConditionCollection($this->session->get($this->sessionKeyCartConditions));
+        $conditions = new CartConditionCollection();
+
+        foreach ($this->readStored($this->sessionKeyCartConditions) as $name => $condition) {
+            // plain arrays (current format) or CartCondition objects (carts stored before 2.1)
+            if (is_array($condition)) {
+                $condition = CartCondition::fromStorage($condition);
+            }
+
+            if ($condition instanceof CartCondition) {
+                $conditions->put($name, $condition);
+            }
+        }
+
+        return $conditions;
     }
 
     /**
@@ -598,7 +611,7 @@ class Cart
             return $item->getPriceSum(false);
         });
 
-        return Helpers::formatValue(floatval($sum), $formatted, $this->config);
+        return Helpers::formatValue($this->round(floatval($sum)), $formatted, $this->config);
     }
 
     /**
@@ -610,9 +623,9 @@ class Cart
     {
         $cart = $this->getContent();
 
-        $sum = $cart->sum(function (ItemCollection $item) {
+        $sum = $this->round(floatval($cart->sum(function (ItemCollection $item) {
             return $item->getPriceSumWithConditions(false);
-        });
+        })));
 
         // get the conditions that are meant to be applied
         // on the subtotal and apply it here before returning the subtotal
@@ -635,7 +648,7 @@ class Cart
             // should be the sum as initial point of value.
             $toBeCalculated = ($process > 0) ? $newTotal : $sum;
 
-            $newTotal = $cond->applyCondition($toBeCalculated);
+            $newTotal = $this->round($cond->applyCondition($toBeCalculated));
 
             $process++;
         });
@@ -672,7 +685,7 @@ class Cart
             ->each(function (CartCondition $cond) use ($subTotal, &$newTotal, &$process) {
                 $toBeCalculated = ($process > 0) ? $newTotal : $subTotal;
 
-                $newTotal = $cond->applyCondition($toBeCalculated);
+                $newTotal = $this->round($cond->applyCondition($toBeCalculated));
 
                 $process++;
             });
@@ -705,15 +718,49 @@ class Cart
      */
     public function getContent()
     {
-        return (new CartCollection($this->session->get($this->sessionKeyCartItems)))
-            ->reject(function ($item) {
-                return ! ($item instanceof ItemCollection);
-            })
-            ->each(function (ItemCollection $item) {
-                // items keep a copy of the config from when they were added,
-                // always format them with the cart's current settings
-                $item->setConfig($this->config);
-            });
+        $cart = new CartCollection();
+
+        foreach ($this->readStored($this->sessionKeyCartItems) as $id => $item) {
+            // plain arrays (current format) or ItemCollection objects (carts stored before 2.1)
+            if (is_array($item)) {
+                $item = ItemCollection::fromStorage($item, $this->config);
+            }
+
+            if ($item instanceof ItemCollection) {
+                // always format items with the cart's current settings
+                $cart->put($id, $item->setConfig($this->config));
+            }
+        }
+
+        return $cart;
+    }
+
+    /**
+     * Read a stored list (items or conditions) from the storage as a plain array.
+     *
+     * @param string $key
+     * @return array
+     */
+    protected function readStored($key)
+    {
+        $stored = $this->session->get($key);
+
+        if ($stored instanceof \Illuminate\Support\Collection) {
+            return $stored->all();
+        }
+
+        return is_array($stored) ? $stored : array();
+    }
+
+    /**
+     * Round a money value to the configured precision (no-op when "precision" is not set).
+     *
+     * @param float $value
+     * @return float
+     */
+    protected function round($value)
+    {
+        return Helpers::roundValue($value, $this->config);
     }
 
     /**
@@ -782,7 +829,11 @@ class Cart
      */
     protected function save($cart)
     {
-        $this->session->put($this->sessionKeyCartItems, $cart);
+        // stored as plain arrays: no PHP objects in the session, works with
+        // both "php" and "json" session serialization
+        $this->session->put($this->sessionKeyCartItems, $cart->map(function (ItemCollection $item) {
+            return $item->toStorage();
+        })->all());
     }
 
     /**
@@ -792,7 +843,9 @@ class Cart
      */
     protected function saveConditions($conditions)
     {
-        $this->session->put($this->sessionKeyCartConditions, $conditions);
+        $this->session->put($this->sessionKeyCartConditions, $conditions->map(function (CartCondition $condition) {
+            return $condition->toStorage();
+        })->all());
     }
 
     /**

@@ -43,6 +43,67 @@ class CartCondition {
     }
 
     /**
+     * Plain array representation used to persist the condition (no PHP objects).
+     *
+     * @return array
+     */
+    public function toStorage()
+    {
+        return array(
+            'condition' => static::class,
+            'args' => $this->args,
+        );
+    }
+
+    /**
+     * Whether the given array is a condition produced by toStorage().
+     *
+     * @param array $data
+     * @return bool
+     */
+    public static function isStorage(array $data)
+    {
+        return isset($data['args']) && is_array($data['args']);
+    }
+
+    /**
+     * Rebuild a condition from the array produced by toStorage().
+     * Returns null when the data is not a valid stored condition.
+     *
+     * @param array $data
+     * @return CartCondition|null
+     */
+    public static function fromStorage(array $data)
+    {
+        if (!static::isStorage($data)) {
+            return null;
+        }
+
+        $args = $data['args'];
+
+        foreach (array('name', 'type', 'value') as $required) {
+            if (!isset($args[$required]) || !is_scalar($args[$required])) {
+                return null;
+            }
+        }
+
+        // only CartCondition (or a subclass of it) can be rebuilt, never an arbitrary class
+        $class = isset($data['condition']) && is_string($data['condition']) && is_a($data['condition'], CartCondition::class, true)
+            ? $data['condition']
+            : CartCondition::class;
+
+        // the data was validated when the condition was created: skip the constructor
+        // (and its validation) so reading the cart stays cheap
+        $condition = (new \ReflectionClass($class))->newInstanceWithoutConstructor();
+
+        \Closure::bind(function () use ($args) {
+            $this->args = $args;
+        }, $condition, CartCondition::class)();
+
+        return $condition;
+    }
+
+    /**
      * the target of where the condition is applied.
      * NOTE: On conditions added to per item bases, target is not needed.
      *

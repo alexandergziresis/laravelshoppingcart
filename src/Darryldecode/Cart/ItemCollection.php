@@ -54,7 +54,81 @@ class ItemCollection extends Collection
      */
     public function getPriceSum($formatted = true)
     {
-        return Helpers::formatValue($this->price * $this->quantity, $formatted, $this->config);
+        return Helpers::formatValue(Helpers::roundValue($this->price * $this->quantity, $this->config), $formatted, $this->config);
+    }
+
+    /**
+     * Plain array representation used to persist the item (no PHP objects).
+     *
+     * @return array
+     */
+    public function toStorage()
+    {
+        $data = $this->all();
+
+        $attributes = $this->get('attributes');
+        $data['attributes'] = $attributes instanceof Collection ? $attributes->all() : (array) $attributes;
+
+        $conditions = $this->get('conditions');
+        if ($conditions instanceof CartCondition) {
+            $data['conditions'] = $conditions->toStorage();
+        } elseif (is_array($conditions)) {
+            $data['conditions'] = array_map(function ($condition) {
+                return $condition instanceof CartCondition ? $condition->toStorage() : $condition;
+            }, $conditions);
+        }
+
+        // a model instance is stored as its class and attributes, it is rebuilt without a query
+        $model = $this->get('associatedModel');
+        if ($model instanceof Model) {
+            $data['associatedModel'] = array(
+                'model' => get_class($model),
+                'attributes' => $model->getAttributes(),
+            );
+        }
+
+        return $data;
+    }
+
+    /**
+     * Rebuild an item from the array produced by toStorage().
+     *
+     * @param array $data
+     * @param array $config
+     * @return static
+     */
+    public static function fromStorage(array $data, $config = [])
+    {
+        $data['attributes'] = new ItemAttributeCollection(isset($data['attributes']) ? (array) $data['attributes'] : array());
+
+        $conditions = isset($data['conditions']) ? $data['conditions'] : array();
+        if (is_array($conditions) && CartCondition::isStorage($conditions)) {
+            // a single condition
+            $conditions = CartCondition::fromStorage($conditions) ?: array();
+        } elseif (is_array($conditions)) {
+            $conditions = array_filter(array_map(function ($condition) {
+                return is_array($condition) ? CartCondition::fromStorage($condition) : $condition;
+            }, $conditions), function ($condition) {
+                return $condition instanceof CartCondition;
+            });
+        } elseif (!$conditions instanceof CartCondition) {
+            $conditions = array();
+        }
+        $data['conditions'] = $conditions;
+
+        if (isset($data['associatedModel']) && is_array($data['associatedModel'])) {
+            $model = isset($data['associatedModel']['model']) ? $data['associatedModel']['model'] : null;
+
+            if (is_string($model) && is_subclass_of($model, Model::class)) {
+                $data['associatedModel'] = (new $model())->newFromBuilder(
+                    isset($data['associatedModel']['attributes']) ? (array) $data['associatedModel']['attributes'] : array()
+                );
+            } else {
+                unset($data['associatedModel']);
+            }
+        }
+
+        return new static($data, $config);
     }
 
     public function __get($name)
@@ -129,11 +203,11 @@ class ItemCollection extends Collection
             if (is_array($this->conditions)) {
                 foreach ($this->conditions as $condition) {
                     ($processed > 0) ? $toBeCalculated = $newPrice : $toBeCalculated = $originalPrice;
-                    $newPrice = $condition->applyCondition($toBeCalculated);
+                    $newPrice = Helpers::roundValue($condition->applyCondition($toBeCalculated), $this->config);
                     $processed++;
                 }
             } else {
-                $newPrice = $this['conditions']->applyCondition($originalPrice);
+                $newPrice = Helpers::roundValue($this['conditions']->applyCondition($originalPrice), $this->config);
             }
 
             return Helpers::formatValue($newPrice, $formatted, $this->config);
@@ -148,6 +222,10 @@ class ItemCollection extends Collection
      */
     public function getPriceSumWithConditions($formatted = true)
     {
-        return Helpers::formatValue($this->getPriceWithConditions(false) * $this->quantity, $formatted, $this->config);
+        return Helpers::formatValue(
+            Helpers::roundValue($this->getPriceWithConditions(false) * $this->quantity, $this->config),
+            $formatted,
+            $this->config
+        );
     }
 }

@@ -75,4 +75,21 @@ class Helpers {
             return $value;
         }
     }
+
+    /**
+     * Round a money value to the configured "precision" (number of decimals).
+     * When no precision is configured the value is returned untouched.
+     *
+     * @param mixed $value
+     * @param array $config
+     * @return mixed
+     */
+    public static function roundValue($value, $config)
+    {
+        if (!isset($config['precision']) || $config['precision'] === '' || !is_numeric($config['precision'])) {
+            return $value;
+        }
+
+        return round((float) $value, (int) $config['precision'], PHP_ROUND_HALF_UP);
+    }
 }

@@ -18,6 +18,17 @@ return [
 
     /*
      * ---------------------------------------------------------------
+     * rounding
+     * ---------------------------------------------------------------
+     *
+     * number of decimals money values are rounded to at every step
+     * (line totals, conditions, subtotal and total), e.g. 2.
+     * null keeps the raw float results (previous behavior).
+     */
+    'precision' => env('SHOPPING_PRECISION'),
+
+    /*
+     * ---------------------------------------------------------------
      * persistence
      * ---------------------------------------------------------------
      *

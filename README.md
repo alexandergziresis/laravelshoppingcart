@@ -3,7 +3,16 @@
 
 A Shopping Cart Implementation for Laravel Framework
 
-## UPGRADE NOTES (security hardening)
+## UPGRADE NOTES
+
+### 2.1
+
+- **Works with JSON session serialization.** New Laravel 13 applications ship with `'serialization' => 'json'` in `config/session.php`; with it, 2.0 and older lost the cart (or threw a `TypeError` when it had conditions) on the next request. The cart is now stored as plain arrays, with no PHP objects in the session. Carts stored by older versions are still read, and they are converted on the next write.
+- Associated model **instances** are stored as their class and attributes, and rebuilt without a database query. Loaded relations are not kept.
+- Items returned by `Cart::get()` / `getContent()` are copies: change them through `Cart::update()`, not by modifying the returned object.
+- New `precision` option (env `SHOPPING_PRECISION`) to round money values at every step and avoid float noise such as `273.21999999999997`. Default `null` keeps the previous results; `2` is recommended for most currencies.
+
+### 2.0 (security hardening)
 
 - `Cart::update()` now validates the resulting item: quantity must be at least 1, price must be numeric and `>= 0`, the name can not be empty and the item `id` can not be changed. Invalid data throws `InvalidItemException` and the cart is left untouched. Updating an item that is not in the cart returns `false`.
 - `Cart::add()` rejects negative prices and non numeric prices (they used to be silently cast to `0`). Use cart/item conditions for discounts.
@@ -954,6 +963,20 @@ The options you have are:
 -   decimals or env('SHOPPING_DECIMALS', 0) => Number of decimals you want to show. Defaults to 0.
 -   dec_point or env('SHOPPING_DEC_POINT', '.') => Decimal point type. Defaults to a '.'.
 -   thousands_sep or env('SHOPPING_THOUSANDS_SEP', ',') => Thousands separator for value. Defaults to ','.
+
+## Rounding
+
+Prices are floats, so chained calculations can produce values like `273.21999999999997`.
+Set `precision` (or env `SHOPPING_PRECISION`) to the number of decimals of your currency and every money value
+is rounded (half up) at each step: line totals, item conditions (per unit), cart conditions, subtotal and total.
+
+```php
+// config/shopping_cart.php
+'precision' => env('SHOPPING_PRECISION', 2),
+```
+
+With the default `null` no rounding is done (previous behavior). Rounding is independent from `format_numbers`,
+which only changes how values are displayed.
 
 ## Examples
 
