@@ -1,9 +1,15 @@
-# Laravel 5 & 6 , 7 & 9 Shopping Cart
-[![Build Status](https://travis-ci.org/darryldecode/laravelshoppingcart.svg?branch=master)](https://travis-ci.org/darryldecode/laravelshoppingcart)
-[![Total Downloads](https://poser.pugx.org/darryldecode/cart/d/total.svg)](https://packagist.org/packages/darryldecode/cart)
-[![License](https://poser.pugx.org/darryldecode/cart/license.svg)](https://packagist.org/packages/darryldecode/cart)
+# Laravel Shopping Cart (Laravel 11 - 13)
+[![tests](https://github.com/alexandergziresis/laravelshoppingcart/actions/workflows/tests.yml/badge.svg)](https://github.com/alexandergziresis/laravelshoppingcart/actions/workflows/tests.yml)
 
 A Shopping Cart Implementation for Laravel Framework
+
+## UPGRADE NOTES (security hardening)
+
+- `Cart::update()` now validates the resulting item: quantity must be at least 1, price must be numeric and `>= 0`, the name can not be empty and the item `id` can not be changed. Invalid data throws `InvalidItemException` and the cart is left untouched. Updating an item that is not in the cart returns `false`.
+- `Cart::add()` rejects negative prices and non numeric prices (they used to be silently cast to `0`). Use cart/item conditions for discounts.
+- `associatedModel` (in `add()`, `update()` and `associate()`) must be an Eloquent model class name or instance, otherwise `UnknownModelException` is thrown.
+- `getTotal()` now accepts the `$formatted` flag like `getSubTotal()`, and `setDecimals()`, `setDecPoint()` and `setThousandsSep()` now actually change the output format.
+- **Never trust prices or quantities coming from the request**: read prices from your database, and always derive the cart session key from the authenticated user (e.g. `Cart::session(auth()->id())`), never from user input.
 
 ## QUICK PARTIAL DEMO
 
@@ -15,13 +21,29 @@ Git repo of the demo: https://github.com/darryldecode/laravelshoppingcart-demo
 
 Install the package through [Composer](http://getcomposer.org/).
 
-For Laravel 5.1~:
-`composer require "darryldecode/cart:~2.0"`
+This is a maintained fork of [darryldecode/cart](https://github.com/darryldecode/laravelshoppingcart) for Laravel 11, 12 and 13 (PHP 8.2+).
+The PHP namespace (`Darryldecode\Cart`), the `Cart` facade and the `shopping_cart` config are unchanged.
 
-For Laravel 5.5, 5.6, or 5.7~, 9:
+If the package is not on Packagist, add the repository to your project's `composer.json` first:
 
-```composer require "darryldecode/cart:~4.0"``` or 
-```composer require "darryldecode/cart"```
+```json
+"repositories": [
+    { "type": "vcs", "url": "https://github.com/alexandergziresis/laravelshoppingcart" }
+]
+```
+
+Then:
+
+```composer require "alexandergziresis/laravelshoppingcart:dev-master"```
+
+Migrating from `darryldecode/cart` (or from an older install of this fork under that name):
+
+```bash
+composer remove darryldecode/cart
+composer require "alexandergziresis/laravelshoppingcart:dev-master"
+```
+
+No code changes are needed for the rename itself, but read the upgrade notes above.
 
 ## CONFIGURATION
 
@@ -779,7 +801,7 @@ Here is an example:
 ```php
 
 // add the item to the cart.
-$cartItem = Cart::add(455, 'Sample Item', 100.99, 2, array())->associate('Product');
+$cartItem = Cart::add(455, 'Sample Item', 100.99, 2, array())->associate(Product::class);
 
 // array format
 Cart::add(array(
@@ -788,7 +810,7 @@ Cart::add(array(
     'price' => 67.99,
     'quantity' => 4,
     'attributes' => array(),
-    'associatedModel' => 'Product'
+    'associatedModel' => Product::class
 ));
 
 // add multiple items at one time
@@ -799,7 +821,7 @@ Cart::add(array(
       'price' => 67.99,
       'quantity' => 4,
       'attributes' => array(),
-      'associatedModel' => 'Product'
+      'associatedModel' => Product::class
   ),
   array(
       'id' => 568,
@@ -810,7 +832,7 @@ Cart::add(array(
         'size' => 'L',
         'color' => 'blue'
       ),
-      'associatedModel' => 'Product'
+      'associatedModel' => Product::class
   ),
 ));
 

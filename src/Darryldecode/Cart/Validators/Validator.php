@@ -1,29 +1,50 @@
 <?php namespace Darryldecode\Cart\Validators;
-use Illuminate\Filesystem\Filesystem;
-use Illuminate\Translation\FileLoader;
+
+use Illuminate\Container\Container;
+use Illuminate\Translation\ArrayLoader;
 use Illuminate\Translation\Translator;
 use Illuminate\Validation\Factory;
 
-/**
- * Created by PhpStorm.
- * User: darryl
- * Date: 1/16/2015
- * Time: 10:59 AM
- */
-
 abstract class Validator {
 
+    /**
+     * Stand-alone factory used when the package runs outside a Laravel application.
+     *
+     * @var Factory|null
+     */
     protected static $factory;
 
+    /**
+     * Default messages for the rules used by the package, so errors are readable
+     * even without the application's language files.
+     *
+     * @var array
+     */
+    protected static $messages = [
+        'validation.required' => 'The :attribute field is required.',
+        'validation.numeric' => 'The :attribute field must be a number.',
+        'validation.min.numeric' => 'The :attribute field must be at least :min.',
+    ];
+
+    /**
+     * Get the validation factory: the application's one when available
+     * (so its translations are used), otherwise a stand-alone instance.
+     *
+     * @return \Illuminate\Contracts\Validation\Factory
+     */
     public static function instance()
     {
+        $container = Container::getInstance();
+
+        if ($container->bound('validator')) {
+            return $container->make('validator');
+        }
+
         if ( ! static::$factory)
         {
-            $loader = new FileLoader(
-                new Filesystem(),'/Translations'
-            );
+            $translator = new Translator(new ArrayLoader(), 'en');
+            $translator->addLines(static::$messages, 'en');
 
-            $translator = new Translator($loader, 'en');
             static::$factory = new Factory($translator);
         }
 
@@ -32,27 +53,6 @@ abstract class Validator {
 
     public static function __callStatic($method, $args)
     {
-        $instance = static::instance();
-
-        switch (count($args))
-        {
-            case 0:
-                return $instance->$method();
-
-            case 1:
-                return $instance->$method($args[0]);
-
-            case 2:
-                return $instance->$method($args[0], $args[1]);
-
-            case 3:
-                return $instance->$method($args[0], $args[1], $args[2]);
-
-            case 4:
-                return $instance->$method($args[0], $args[1], $args[2], $args[3]);
-
-            default:
-                return call_user_func_array(array($instance, $method), $args);
-        }
+        return static::instance()->$method(...$args);
     }
 }

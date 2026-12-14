@@ -1,35 +1,51 @@
 {
-    "name": "darryldecode/cart",
-    "version": "1.2.0",
-    "description": "Laravel Shopping cart",
+    "name": "alexandergziresis/laravelshoppingcart",
+    "description": "Laravel Shopping cart (maintained fork of darryldecode/cart)",
     "keywords": ["laravel", "shopping cart", "cart"],
     "license": "MIT",
     "authors": [
         {
             "name": "Darryl Fernandez",
-            "email": "engrdarrylfernandez@gmail.com"
+            "email": "engrdarrylfernandez@gmail.com",
+            "role": "Original author"
+        },
+        {
+            "name": "Alexander Guiza",
+            "role": "Maintainer"
         }
     ],
+    "replace": {
+        "darryldecode/cart": "self.version"
+    },
     "require": {
-        "php": ">=8.2",
-        "illuminate/support": "^10.0|^11.0|^12.0|^13.0",
-        "illuminate/auth": "^10.0|^11.0|^12.0|^13.0",
-        "illuminate/container": "^10.0|^11.0|^12.0|^13.0",
-        "illuminate/database": "^10.0|^11.0|^12.0|^13.0",
-        "illuminate/validation": "^10.0|^11.0|^12.0|^13.0"
+        "php": "^8.2",
+        "illuminate/support": "^11.0|^12.0|^13.0",
+        "illuminate/container": "^11.0|^12.0|^13.0",
+        "illuminate/database": "^11.0|^12.0|^13.0",
+        "illuminate/translation": "^11.0|^12.0|^13.0",
+        "illuminate/validation": "^11.0|^12.0|^13.0"
     },
     "require-dev": {
-        "mockery/mockery": "^1.6",
+        "mockery/mockery": "^1.6.12",
         "laravel/pint": "^1.21",
-        "pestphp/pest": "^3.0",
-        "larapack/dd": "dev-master"
+        "phpunit/phpunit": "^10.5|^11.5|^12.0"
     },
     "autoload": {
         "psr-4": {
             "Darryldecode\\": "src/Darryldecode"
         }
     },
-    "minimum-stability": "dev",
+    "autoload-dev": {
+        "psr-4": {
+            "Darryldecode\\Tests\\": "tests/"
+        }
+    },
+    "scripts": {
+        "test": "phpunit",
+        "lint": "pint --test"
+    },
+    "minimum-stability": "stable",
+    "prefer-stable": true,
     "extra": {
         "laravel": {
             "providers": [

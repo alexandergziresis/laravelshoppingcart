@@ -5,6 +5,7 @@ use Darryldecode\Cart\Exceptions\InvalidItemException;
 use Darryldecode\Cart\Helpers\Helpers;
 use Darryldecode\Cart\Validators\CartItemValidator;
 use Darryldecode\Cart\Exceptions\UnknownModelException;
+use Illuminate\Database\Eloquent\Model;
 
 /**
  * Class Cart
@@ -161,7 +162,8 @@ class Cart
         if (is_array($id)) {
             // the first argument is an array, now we will need to check if it is a multi dimensional
             // array, if so, we will iterate through each item and call add again
-            if (Helpers::isMultiArray($id)) {
+            // a single item always carries an "id" key, a list of items does not
+            if (!array_key_exists('id', $id)) {
                 foreach ($id as $item) {
                     $this->add(
                         $item['id'],
@@ -191,13 +193,14 @@ class Cart
         $data = array(
             'id' => $id,
             'name' => $name,
-            'price' => Helpers::normalizePrice($price),
+            'price' => $this->normalizeItemPrice($price),
             'quantity' => $quantity,
             'attributes' => new ItemAttributeCollection($attributes),
             'conditions' => $conditions
         );
 
         if (isset($associatedModel) && $associatedModel != '') {
+            $this->validateAssociatedModel($associatedModel);
             $data['associatedModel'] = $associatedModel;
         }
 
@@ -209,14 +212,13 @@ class Cart
 
         // if the item is already in the cart we will just update it
         if ($cart->has($id)) {
-
-            $this->update($id, $item);
+            $saved = $this->update($id, $item);
         } else {
-
-            $this->addRow($id, $item);
+            $saved = $this->addRow($id, $item);
         }
 
-        $this->currentItemId = $id;
+        // when an event listener halted the operation there is no item to associate
+        $this->currentItemId = $saved ? $id : null;
 
         return $this;
     }
@@ -230,18 +232,33 @@ class Cart
      * the $data will be an associative array, you don't need to pass all the data, only the key value
      * of the item you want to update on it
      * @return bool
+     * @throws InvalidItemException
+     * @throws UnknownModelException
      */
     public function update($id, $data)
     {
+        $cart = $this->getContent();
+
+        if (!$cart->has($id)) {
+            return false;
+        }
+
         if ($this->fireEvent('updating', $data) === false) {
             return false;
         }
 
-        $cart = $this->getContent();
-
-        $item = $cart->pull($id);
+        // work on a copy: the stored item instance must stay untouched if validation fails
+        $item = clone $cart->pull($id);
 
         foreach ($data as $key => $value) {
+            // the item id is the cart key, it can not be changed through an update
+            if ($key == 'id') {
+                if ($value != $id) {
+                    throw new InvalidItemException('The item id can not be updated.');
+                }
+                continue;
+            }
+
             // if the key is currently "quantity" we will need to check if an arithmetic
             // symbol is present so we can decide if the update of quantity is being added
             // or being reduced.
@@ -264,10 +281,23 @@ class Cart
                 }
             } elseif ($key == 'attributes') {
                 $item[$key] = new ItemAttributeCollection($value);
+            } elseif ($key == 'price') {
+                $item[$key] = $this->normalizeItemPrice($value);
+            } elseif ($key == 'associatedModel') {
+                $this->validateAssociatedModel($value);
+                $item[$key] = $value;
             } else {
                 $item[$key] = $value;
             }
         }
+
+        // the resulting item must still be valid (e.g. no negative price or quantity)
+        $this->validate(array(
+            'id' => $id,
+            'name' => $item['name'],
+            'price' => $item['price'],
+            'quantity' => $item['quantity'],
+        ));
 
         $cart->put($id, $item);
 
@@ -440,6 +470,8 @@ class Cart
         $this->getConditionsByType($type)->each(function ($condition) {
             $this->removeCartCondition($condition->getName());
         });
+
+        return $this;
     }
 
 
@@ -563,7 +595,7 @@ class Cart
         $cart = $this->getContent();
 
         $sum = $cart->sum(function ($item) {
-            return $item->getPriceSum();
+            return $item->getPriceSum(false);
         });
 
         return Helpers::formatValue(floatval($sum), $formatted, $this->config);
@@ -613,10 +645,11 @@ class Cart
 
     /**
      * the new total in which conditions are already applied
+     * @param bool $formatted
      *
      * @return float
      */
-    public function getTotal()
+    public function getTotal($formatted = true)
     {
         $subTotal = $this->getSubTotal(false);
 
@@ -632,7 +665,7 @@ class Cart
 
         // if no conditions were added, just return the sub total
         if (!$conditions->count()) {
-            return Helpers::formatValue($subTotal, $this->config['format_numbers'], $this->config);
+            return Helpers::formatValue($subTotal, $formatted, $this->config);
         }
 
         $conditions
@@ -644,7 +677,7 @@ class Cart
                 $process++;
             });
 
-        return Helpers::formatValue($newTotal, $this->config['format_numbers'], $this->config);
+        return Helpers::formatValue($newTotal, $formatted, $this->config);
     }
 
     /**
@@ -672,9 +705,15 @@ class Cart
      */
     public function getContent()
     {
-        return (new CartCollection($this->session->get($this->sessionKeyCartItems)))->reject(function($item) {
-            return ! ($item instanceof ItemCollection);
-        });
+        return (new CartCollection($this->session->get($this->sessionKeyCartItems)))
+            ->reject(function ($item) {
+                return ! ($item instanceof ItemCollection);
+            })
+            ->each(function (ItemCollection $item) {
+                // items keep a copy of the config from when they were added,
+                // always format them with the cart's current settings
+                $item->setConfig($this->config);
+            });
     }
 
     /**
@@ -698,7 +737,7 @@ class Cart
     {
         $rules = array(
             'id' => 'required',
-            'price' => 'required|numeric',
+            'price' => 'required|numeric|min:0',
             'quantity' => 'required|numeric|min:0.1',
             'name' => 'required',
         );
@@ -814,6 +853,10 @@ class Cart
      */
     protected function updateQuantityNotRelative($item, $key, $value)
     {
+        if (!is_numeric($value) || (int)$value < 1) {
+            throw new InvalidItemException('The quantity must be at least 1.');
+        }
+
         $item[$key] = (int)$value;
 
         return $item;
@@ -821,25 +864,38 @@ class Cart
 
     /**
      * Setter for decimals. Change value on demand.
-     * @param $decimals
+     * @param int $decimals
+     * @return $this
      */
     public function setDecimals($decimals)
     {
-        $this->decimals = $decimals;
+        $this->config['decimals'] = (int)$decimals;
+
+        return $this;
     }
 
     /**
      * Setter for decimals point. Change value on demand.
-     * @param $dec_point
+     * @param string $dec_point
+     * @return $this
      */
     public function setDecPoint($dec_point)
     {
-        $this->dec_point = $dec_point;
+        $this->config['dec_point'] = $dec_point;
+
+        return $this;
     }
 
+    /**
+     * Setter for thousands separator. Change value on demand.
+     * @param string $thousands_sep
+     * @return $this
+     */
     public function setThousandsSep($thousands_sep)
     {
-        $this->thousands_sep = $thousands_sep;
+        $this->config['thousands_sep'] = $thousands_sep;
+
+        return $this;
     }
 
     /**
@@ -862,11 +918,14 @@ class Cart
      */
     public function associate($model)
     {
-        if (is_string($model) && !class_exists($model)) {
-            throw new UnknownModelException("The supplied model {$model} does not exist.");
-        }
+        $this->validateAssociatedModel($model);
 
         $cart = $this->getContent();
+
+        // nothing to associate when no item was added (or the add was halted by an event)
+        if (is_null($this->currentItemId) || !$cart->has($this->currentItemId)) {
+            return $this;
+        }
 
         $item = $cart->pull($this->currentItemId);
 
@@ -877,5 +936,46 @@ class Cart
         $this->save($cart);
 
         return $this;
+    }
+
+    /**
+     * Cast numeric strings to float. Non numeric values are returned untouched
+     * so that validation rejects them instead of silently turning them into 0.
+     *
+     * @param mixed $price
+     * @return mixed
+     */
+    protected function normalizeItemPrice($price)
+    {
+        return (is_string($price) && is_numeric($price)) ? floatval($price) : $price;
+    }
+
+    /**
+     * Ensure the given associated model is an Eloquent model (class name or instance).
+     * Any other value is rejected so arbitrary classes can never be instantiated
+     * when the item model is resolved.
+     *
+     * @param mixed $model
+     * @return void
+     * @throws UnknownModelException
+     */
+    protected function validateAssociatedModel($model)
+    {
+        if (is_object($model)) {
+            if (!$model instanceof Model) {
+                throw new UnknownModelException('The supplied model ' . get_class($model) . ' is not an Eloquent model.');
+            }
+
+            return;
+        }
+
+        if (!is_string($model) || !class_exists($model)) {
+            $name = is_string($model) ? $model : gettype($model);
+            throw new UnknownModelException("The supplied model {$name} does not exist.");
+        }
+
+        if (!is_subclass_of($model, Model::class)) {
+            throw new UnknownModelException("The supplied model {$model} is not an Eloquent model.");
+        }
     }
 }

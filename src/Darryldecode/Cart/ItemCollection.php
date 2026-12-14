@@ -8,6 +8,7 @@
  */
 
 use Darryldecode\Cart\Helpers\Helpers;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
 
 class ItemCollection extends Collection
@@ -33,13 +34,27 @@ class ItemCollection extends Collection
     }
 
     /**
+     * Replace the formatting config used by this item.
+     *
+     * @param array $config
+     * @return $this
+     */
+    public function setConfig($config)
+    {
+        $this->config = $config;
+
+        return $this;
+    }
+
+    /**
      * get the sum of price
      *
+     * @param bool $formatted
      * @return mixed|null
      */
-    public function getPriceSum()
+    public function getPriceSum($formatted = true)
     {
-        return Helpers::formatValue($this->price * $this->quantity, $this->config['format_numbers'], $this->config);
+        return Helpers::formatValue($this->price * $this->quantity, $formatted, $this->config);
     }
 
     public function __get($name)
@@ -62,6 +77,11 @@ class ItemCollection extends Collection
         }
 
         $associatedModel = $this->get('associatedModel');
+
+        // only ever instantiate Eloquent models, never an arbitrary class
+        if (!is_a($associatedModel, Model::class, true)) {
+            return null;
+        }
 
         return with(new $associatedModel())->find($this->get('id'));
     }
